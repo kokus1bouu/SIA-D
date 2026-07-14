@@ -1,0 +1,866 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<title>Bantay Bukid: Defenders of the Farm</title>
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+
+<style>
+/* ============================================================
+   SECTION 1: BASIC PAGE STYLING
+   This sets up the overall look of the page: background sky,
+   fonts, and centers everything on the screen.
+   ============================================================ */
+* {
+  box-sizing: border-box;
+  font-family: "Comic Sans MS", "Trebuchet MS", sans-serif;
+}
+
+body {
+  margin: 0;
+  min-height: 100vh;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: linear-gradient(to bottom, #8fd3f4 0%, #8fd3f4 35%, #c9e97b 35%, #8bc34a 100%);
+  padding: 16px;
+}
+
+#game-wrapper {
+  width: 780px;
+  max-width: 100%;
+  background: #f7e7c1;
+  border: 6px solid #8b5a2b;
+  border-radius: 18px;
+  padding: 14px;
+  box-shadow: 0 8px 0 rgba(0,0,0,0.2);
+  position: relative;
+}
+
+h1 {
+  text-align: center;
+  color: #4a2e0d;
+  margin: 4px 0 10px 0;
+  text-shadow: 2px 2px 0 #ffde59;
+  font-size: 26px;
+}
+
+/* ============================================================
+   SECTION 2: TOP UI BAR (Sunlight, Score, Wave, Start Button)
+   ============================================================ */
+#ui-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  background: #fff6e0;
+  border: 3px solid #d9a441;
+  border-radius: 10px;
+  padding: 8px 12px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+  gap: 8px;
+}
+
+.stat {
+  font-weight: bold;
+  font-size: 15px;
+  color: #4a2e0d;
+  background: #ffe8a3;
+  padding: 4px 10px;
+  border-radius: 8px;
+  border: 2px solid #d9a441;
+}
+
+#start-btn {
+  background: #4caf50;
+  color: white;
+  border: 3px solid #2e7d32;
+  border-radius: 10px;
+  padding: 8px 18px;
+  font-weight: bold;
+  font-size: 15px;
+  cursor: pointer;
+}
+
+#start-btn:hover { background: #43a047; }
+#start-btn:disabled { background: #9e9e9e; border-color: #616161; cursor: not-allowed; }
+
+/* ============================================================
+   SECTION 3: DEFENDER SELECTION PANEL
+   Buttons the player clicks to "hold" a defender before
+   placing it on the grid.
+   ============================================================ */
+#defender-panel {
+  display: flex;
+  gap: 8px;
+  margin-bottom: 10px;
+  flex-wrap: wrap;
+  justify-content: center;
+}
+
+.defender-btn {
+  background: #ffffff;
+  border: 3px solid #8b5a2b;
+  border-radius: 12px;
+  padding: 6px 10px;
+  text-align: center;
+  cursor: pointer;
+  width: 110px;
+  transition: transform 0.1s;
+}
+
+.defender-btn:hover { transform: translateY(-3px); }
+
+.defender-btn.selected {
+  background: #fff3b0;
+  border-color: #ff9800;
+  box-shadow: 0 0 0 3px #ffcc80;
+}
+
+.defender-btn .emoji { font-size: 26px; }
+.defender-btn .name { font-size: 11px; font-weight: bold; color: #4a2e0d; }
+.defender-btn .cost { font-size: 11px; color: #d84315; font-weight: bold; }
+
+/* ============================================================
+   SECTION 4: THE GAME GRID (5 rows x 7 columns)
+   Each row is a "lane". Enemies travel from right to left
+   inside a lane. Defenders are placed on top of grid cells.
+   ============================================================ */
+#game-board {
+  background: #a9d977;
+  border: 4px solid #6b8e23;
+  border-radius: 10px;
+  overflow: hidden;
+  position: relative;
+}
+
+.lane {
+  display: flex;
+  position: relative;
+  height: 74px;
+  border-bottom: 2px dashed #7cb342;
+}
+
+.lane:nth-child(odd) { background: #b6e28a; }
+.lane:nth-child(even) { background: #a9d977; }
+.lane:last-child { border-bottom: none; }
+
+/* Each clickable placement cell inside a lane */
+.cell {
+  width: 90px;
+  height: 74px;
+  border-right: 1px dashed #7cb342;
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  cursor: pointer;
+  position: relative;
+  z-index: 2; /* cells sit above the lane background but below moving sprites is handled via separate layer */
+}
+
+.cell:hover { background: rgba(255,255,255,0.35); }
+
+.cell .placed-defender {
+  font-size: 34px;
+  user-select: none;
+  pointer-events: none;
+}
+
+/* Small HP bar shown above defenders that can take damage (Carabao Guard) */
+.mini-hp-bar {
+  position: absolute;
+  top: 2px;
+  left: 50%;
+  transform: translateX(-50%);
+  width: 40px;
+  height: 5px;
+  background: #ccc;
+  border-radius: 3px;
+  overflow: hidden;
+}
+.mini-hp-bar-fill {
+  height: 100%;
+  background: #4caf50;
+}
+
+/* Enemies and projectiles float in an absolutely-positioned layer
+   ON TOP of the cells, so they can move smoothly left-to-right
+   without being confined to one cell. */
+.enemy-sprite {
+  position: absolute;
+  top: 8px;
+  font-size: 34px;
+  user-select: none;
+  transition: left 0.1s linear; /* smooths the small per-tick jumps */
+  z-index: 5;
+}
+
+.enemy-hp-bar {
+  position: absolute;
+  top: -8px;
+  left: 2px;
+  width: 30px;
+  height: 5px;
+  background: #ccc;
+  border-radius: 3px;
+  overflow: hidden;
+}
+.enemy-hp-bar-fill {
+  height: 100%;
+  background: #e53935;
+}
+
+.projectile {
+  position: absolute;
+  top: 30px;
+  font-size: 16px;
+  z-index: 6;
+  pointer-events: none;
+}
+
+/* The "farmhouse" base marker at the left edge of every lane */
+.base-marker {
+  position: absolute;
+  left: -2px;
+  top: 0;
+  bottom: 0;
+  width: 4px;
+  background: #d84315;
+  z-index: 4;
+}
+
+/* ============================================================
+   SECTION 5: GAME OVER SCREEN
+   Hidden by default, shown when an enemy reaches the farmhouse.
+   ============================================================ */
+#game-over-screen {
+  display: none;
+  position: absolute;
+  top: 0; left: 0; right: 0; bottom: 0;
+  background: rgba(0,0,0,0.75);
+  color: white;
+  border-radius: 14px;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  text-align: center;
+  z-index: 50;
+}
+
+#game-over-screen h2 {
+  font-size: 36px;
+  color: #ff5252;
+  text-shadow: 2px 2px 0 black;
+}
+
+#restart-btn {
+  margin-top: 14px;
+  background: #ffb300;
+  border: 3px solid #e65100;
+  color: #4a2e0d;
+  font-weight: bold;
+  padding: 10px 22px;
+  border-radius: 10px;
+  cursor: pointer;
+  font-size: 15px;
+}
+
+#message-banner {
+  text-align: center;
+  font-size: 13px;
+  color: #4a2e0d;
+  margin-top: 6px;
+  min-height: 18px;
+}
+</style>
+</head>
+<body>
+
+<div id="game-wrapper">
+  <h1>🌾 Bantay Bukid: Defenders of the Farm 🌾</h1>
+
+  <!-- ============ TOP UI BAR ============ -->
+  <div id="ui-bar">
+    <div class="stat">☀️ Sunlight: <span id="sunlight-count">50</span></div>
+    <div class="stat">⭐ Score: <span id="score-count">0</span></div>
+    <div class="stat">🌊 Wave: <span id="wave-count">1</span></div>
+    <button id="start-btn">▶ Start Game</button>
+  </div>
+
+  <!-- ============ DEFENDER SELECTION PANEL ============ -->
+  <div id="defender-panel">
+    <!-- data-* attributes tell our JS which defender type this button represents -->
+    <div class="defender-btn" data-type="cornCannon">
+      <div class="emoji">🌽</div>
+      <div class="name">Corn Cannon</div>
+      <div class="cost">50 ☀️</div>
+    </div>
+    <div class="defender-btn" data-type="chiliBomber">
+      <div class="emoji">🌶️</div>
+      <div class="name">Chili Bomber</div>
+      <div class="cost">75 ☀️</div>
+    </div>
+    <div class="defender-btn" data-type="carabaoGuard">
+      <div class="emoji">🐃</div>
+      <div class="name">Carabao Guard</div>
+      <div class="cost">100 ☀️</div>
+    </div>
+  </div>
+
+  <!-- ============ GAME GRID ============ -->
+  <div id="game-board">
+    <!-- 5 lane rows will be generated here by JavaScript -->
+
+    <!-- ============ GAME OVER OVERLAY ============ -->
+    <div id="game-over-screen">
+      <h2>🐛 The Farm Was Overrun! 🐛</h2>
+      <p>Final Score: <span id="final-score">0</span></p>
+      <button id="restart-btn">🔁 Play Again</button>
+    </div>
+  </div>
+
+  <div id="message-banner">Press "Start Game", pick a defender, then click a lane to place it!</div>
+</div>
+
+<script>
+/* ================================================================
+   SECTION 6: GAME CONFIGURATION
+   All the numbers/rules that define how the game behaves live
+   here, so they're easy to find and tweak.
+   ================================================================ */
+
+const ROWS = 5;              // number of lanes
+const COLS = 7;              // number of placeable columns per lane
+const CELL_WIDTH = 90;       // pixel width of each column (must match CSS .cell width)
+const LANE_HEIGHT = 74;      // pixel height of each lane (must match CSS .lane height)
+const BOARD_WIDTH = COLS * CELL_WIDTH;
+
+// Stats for every kind of defender the player can place
+const DEFENDER_TYPES = {
+  cornCannon: {
+    name: "Corn Cannon",
+    emoji: "🌽",
+    cost: 50,
+    damage: 12,
+    attackInterval: 1000, // milliseconds between shots
+    projectile: "🌽",
+    isBlocker: false
+  },
+  chiliBomber: {
+    name: "Chili Bomber",
+    emoji: "🌶️",
+    cost: 75,
+    damage: 22,
+    attackInterval: 1500,
+    projectile: "🔥",
+    isBlocker: false
+  },
+  carabaoGuard: {
+    name: "Carabao Guard",
+    emoji: "🐃",
+    cost: 100,
+    damage: 8,
+    attackInterval: 900,
+    projectile: "💥",
+    isBlocker: true,   // Carabao physically blocks enemies from passing
+    hp: 150             // Carabao has its own health when blocking
+  }
+};
+
+// Stats for every kind of enemy that can spawn
+const ENEMY_TYPES = {
+  riceWeevil: { name: "Rice Weevil", emoji: "🐛", hp: 30, speed: 18, reward: 5 },
+  giantSnail: { name: "Giant Snail", emoji: "🐌", hp: 70, speed: 8,  reward: 10 },
+  crowRaider: { name: "Crow Raider", emoji: "🐦", hp: 20, speed: 30, reward: 8 }
+};
+
+/* ================================================================
+   SECTION 7: GAME STATE
+   All the "live" data that changes while the game is running.
+   ================================================================ */
+let state = {
+  running: false,
+  sunlight: 50,
+  score: 0,
+  wave: 1,
+  selectedDefenderType: null, // which defender the player currently has "in hand"
+  defenders: [],   // list of placed defender objects
+  enemies: [],     // list of active enemy objects
+  projectiles: [], // list of active projectile objects
+  nextId: 1        // simple counter to give every object a unique id
+};
+
+// Timers so we can start/stop them cleanly
+let gameLoopTimer = null;
+let sunlightTimer = null;
+let spawnTimer = null;
+
+/* ================================================================
+   SECTION 8: BUILD THE GRID (runs once on page load)
+   Creates 5 lanes, each containing 7 clickable cells.
+   ================================================================ */
+const board = document.getElementById("game-board");
+
+function buildBoard() {
+  for (let row = 0; row < ROWS; row++) {
+    const lane = document.createElement("div");
+    lane.className = "lane";
+    lane.dataset.row = row;
+
+    // Red marker showing where the "farmhouse" (base) is
+    const baseMarker = document.createElement("div");
+    baseMarker.className = "base-marker";
+    lane.appendChild(baseMarker);
+
+    for (let col = 0; col < COLS; col++) {
+      const cell = document.createElement("div");
+      cell.className = "cell";
+      cell.dataset.row = row;
+      cell.dataset.col = col;
+      cell.addEventListener("click", onCellClick);
+      lane.appendChild(cell);
+    }
+    board.appendChild(lane);
+  }
+}
+buildBoard();
+
+/* ================================================================
+   SECTION 9: DEFENDER SELECTION (clicking the panel buttons)
+   ================================================================ */
+const defenderButtons = document.querySelectorAll(".defender-btn");
+defenderButtons.forEach(btn => {
+  btn.addEventListener("click", () => {
+    const type = btn.dataset.type;
+    // Toggle selection: clicking the same one again deselects it
+    if (state.selectedDefenderType === type) {
+      state.selectedDefenderType = null;
+      btn.classList.remove("selected");
+    } else {
+      defenderButtons.forEach(b => b.classList.remove("selected"));
+      state.selectedDefenderType = type;
+      btn.classList.add("selected");
+    }
+  });
+});
+
+/* ================================================================
+   SECTION 10: PLACING A DEFENDER (clicking a grid cell)
+   ================================================================ */
+function onCellClick(e) {
+  if (!state.running) {
+    showMessage("Press Start Game first!");
+    return;
+  }
+  if (!state.selectedDefenderType) {
+    showMessage("Pick a defender from the panel first!");
+    return;
+  }
+
+  const cell = e.currentTarget;
+  const row = parseInt(cell.dataset.row);
+  const col = parseInt(cell.dataset.col);
+
+  // Check the cell is empty (no defender already there)
+  const occupied = state.defenders.some(d => d.row === row && d.col === col);
+  if (occupied) {
+    showMessage("There's already a defender there!");
+    return;
+  }
+
+  const info = DEFENDER_TYPES[state.selectedDefenderType];
+
+  // Check the player can afford it
+  if (state.sunlight < info.cost) {
+    showMessage("Not enough Sunlight! ☀️");
+    return;
+  }
+
+  // Deduct cost and create the defender
+  state.sunlight -= info.cost;
+  updateStatsDisplay();
+
+  const defender = {
+    id: state.nextId++,
+    type: state.selectedDefenderType,
+    row,
+    col,
+    x: col * CELL_WIDTH + CELL_WIDTH / 2, // center of the cell, in pixels
+    lastAttack: 0,
+    hp: info.isBlocker ? info.hp : null,
+    maxHp: info.isBlocker ? info.hp : null,
+    blockingEnemyId: null // if this is a Carabao, which enemy it's currently wrestling with
+  };
+  state.defenders.push(defender);
+
+  // Draw the defender emoji into the cell
+  const emojiEl = document.createElement("div");
+  emojiEl.className = "placed-defender";
+  emojiEl.textContent = info.emoji;
+  cell.appendChild(emojiEl);
+
+  // If it's a blocker (Carabao Guard), give it a mini HP bar
+  if (info.isBlocker) {
+    const bar = document.createElement("div");
+    bar.className = "mini-hp-bar";
+    bar.id = "def-hp-" + defender.id;
+    bar.innerHTML = '<div class="mini-hp-bar-fill" style="width:100%"></div>';
+    cell.appendChild(bar);
+  }
+}
+
+/* ================================================================
+   SECTION 11: SPAWNING ENEMIES
+   Every so often, a random enemy appears at the right edge of a
+   random lane and starts walking left.
+   ================================================================ */
+function spawnEnemy() {
+  if (!state.running) return;
+
+  const types = Object.keys(ENEMY_TYPES);
+  const type = types[Math.floor(Math.random() * types.length)];
+  const info = ENEMY_TYPES[type];
+  const row = Math.floor(Math.random() * ROWS);
+
+  // Enemy HP grows a little each wave to keep the game challenging
+  const scaledHp = Math.round(info.hp * (1 + (state.wave - 1) * 0.15));
+
+  const enemy = {
+    id: state.nextId++,
+    type,
+    row,
+    x: BOARD_WIDTH + 20, // start just off-screen to the right
+    hp: scaledHp,
+    maxHp: scaledHp,
+    speed: info.speed, // pixels per second
+    el: null,
+    hpBarEl: null
+  };
+  state.enemies.push(enemy);
+
+  // Create the visual sprite for this enemy
+  const lane = board.children[row]; // lanes are direct children of #game-board
+  const sprite = document.createElement("div");
+  sprite.className = "enemy-sprite";
+  sprite.textContent = info.emoji;
+  sprite.style.left = enemy.x + "px";
+
+  const hpBar = document.createElement("div");
+  hpBar.className = "enemy-hp-bar";
+  hpBar.innerHTML = '<div class="enemy-hp-bar-fill" style="width:100%"></div>';
+  sprite.appendChild(hpBar);
+
+  lane.appendChild(sprite);
+  enemy.el = sprite;
+  enemy.hpBarEl = hpBar.firstElementChild;
+}
+
+/* ================================================================
+   SECTION 12: THE MAIN GAME LOOP
+   Runs many times per second while the game is active. It:
+   1. Moves enemies to the left
+   2. Lets defenders attack nearby enemies
+   3. Moves projectiles and applies damage
+   4. Checks for game-over conditions
+   ================================================================ */
+const TICK_MS = 100; // how often the loop runs (10 times per second)
+
+function gameTick() {
+  const now = Date.now();
+  const dt = TICK_MS / 1000; // delta time in seconds, used for movement math
+
+  // ---- 1. MOVE ENEMIES ----
+  for (const enemy of state.enemies) {
+    // If a Carabao Guard is blocking this enemy, it doesn't move
+    if (enemy.blockedBy) continue;
+    enemy.x -= enemy.speed * dt;
+    enemy.el.style.left = enemy.x + "px";
+
+    // Has the enemy reached the farmhouse (left edge)?
+    if (enemy.x <= -10) {
+      endGame();
+      return;
+    }
+  }
+
+  // ---- 2. DEFENDERS ATTACK / BLOCK ----
+  for (const defender of state.defenders) {
+    const info = DEFENDER_TYPES[defender.type];
+
+    // Find enemies in the same row that are still to the right of this defender
+    const targetsInRow = state.enemies.filter(en => en.row === defender.row && en.x >= defender.x);
+
+    if (info.isBlocker) {
+      handleCarabaoBehavior(defender, targetsInRow, now, dt);
+    } else if (targetsInRow.length > 0 && now - defender.lastAttack >= info.attackInterval) {
+      // Attack the closest enemy in range
+      const target = targetsInRow.reduce((closest, en) =>
+        (en.x < closest.x ? en : closest)
+      );
+      fireProjectile(defender, target, info);
+      defender.lastAttack = now;
+    }
+  }
+
+  // ---- 3. MOVE PROJECTILES & APPLY DAMAGE ----
+  updateProjectiles(dt);
+
+  // ---- 4. REMOVE DEAD ENEMIES / AWARD SCORE ----
+  cleanupDeadEnemies();
+}
+
+/* Handles the Carabao Guard: it blocks the first enemy that reaches it
+   and trades melee damage with it every tick until one of them dies. */
+function handleCarabaoBehavior(defender, targetsInRow, now, dt) {
+  // If already blocking an enemy, check whether that enemy is still alive/near
+  if (defender.blockingEnemyId) {
+    const blockedEnemy = state.enemies.find(e => e.id === defender.blockingEnemyId);
+    if (!blockedEnemy) {
+      defender.blockingEnemyId = null; // the enemy died, free to block another
+      return;
+    }
+    // Trade damage periodically
+    if (now - defender.lastAttack >= DEFENDER_TYPES.carabaoGuard.attackInterval) {
+      blockedEnemy.hp -= DEFENDER_TYPES.carabaoGuard.damage;
+      defender.hp -= 6; // enemy also chips away at the carabao
+      defender.lastAttack = now;
+      updateDefenderHpBar(defender);
+      updateEnemyHpBar(blockedEnemy);
+
+      if (defender.hp <= 0) {
+        // Carabao has fallen! Remove it and free the enemy to keep moving
+        blockedEnemy.blockedBy = null;
+        removeDefender(defender);
+      }
+    }
+    return;
+  }
+
+  // Not currently blocking anyone: check if an enemy has walked right up to it
+  const closeEnemy = targetsInRow.find(en => Math.abs(en.x - defender.x) < CELL_WIDTH * 0.6);
+  if (closeEnemy) {
+    defender.blockingEnemyId = closeEnemy.id;
+    closeEnemy.blockedBy = defender.id;
+  }
+}
+
+/* Creates a projectile element that flies from a defender to its target */
+function fireProjectile(defender, target, info) {
+  const projectile = {
+    id: state.nextId++,
+    row: defender.row,
+    x: defender.x,
+    targetId: target.id,
+    damage: info.damage,
+    speed: 400, // pixels per second, projectiles are fast
+    el: null
+  };
+  state.projectiles.push(projectile);
+
+  const lane = board.children[defender.row];
+  const el = document.createElement("div");
+  el.className = "projectile";
+  el.textContent = info.projectile;
+  el.style.left = projectile.x + "px";
+  lane.appendChild(el);
+  projectile.el = el;
+}
+
+/* Moves every projectile forward and checks if it hit its target */
+function updateProjectiles(dt) {
+  const remaining = [];
+  for (const proj of state.projectiles) {
+    const target = state.enemies.find(e => e.id === proj.targetId);
+
+    // If the target is already gone, remove the projectile
+    if (!target) {
+      proj.el.remove();
+      continue;
+    }
+
+    proj.x += proj.speed * dt;
+    proj.el.style.left = proj.x + "px";
+
+    // Did the projectile reach the target?
+    if (proj.x >= target.x) {
+      target.hp -= proj.damage;
+      updateEnemyHpBar(target);
+      proj.el.remove();
+      continue; // this projectile is consumed, don't keep it
+    }
+
+    remaining.push(proj);
+  }
+  state.projectiles = remaining;
+}
+
+/* Updates the little HP bar shown above an enemy */
+function updateEnemyHpBar(enemy) {
+  const pct = Math.max(0, (enemy.hp / enemy.maxHp) * 100);
+  enemy.hpBarEl.style.width = pct + "%";
+}
+
+/* Updates the little HP bar shown above a blocking defender (Carabao) */
+function updateDefenderHpBar(defender) {
+  const bar = document.getElementById("def-hp-" + defender.id);
+  if (bar) {
+    const pct = Math.max(0, (defender.hp / defender.maxHp) * 100);
+    bar.firstElementChild.style.width = pct + "%";
+  }
+}
+
+/* Removes a defender from the game (its cell art + state entry) */
+function removeDefender(defender) {
+  state.defenders = state.defenders.filter(d => d.id !== defender.id);
+  const cell = document.querySelector(`.cell[data-row="${defender.row}"][data-col="${defender.col}"]`);
+  if (cell) cell.innerHTML = "";
+}
+
+/* Checks all enemies for 0 HP, removes them, and rewards the player */
+function cleanupDeadEnemies() {
+  const alive = [];
+  for (const enemy of state.enemies) {
+    if (enemy.hp <= 0) {
+      const reward = ENEMY_TYPES[enemy.type].reward;
+      state.sunlight += reward;
+      state.score += reward;
+
+      // Free up any Carabao that was blocking this enemy
+      const blocker = state.defenders.find(d => d.blockingEnemyId === enemy.id);
+      if (blocker) blocker.blockingEnemyId = null;
+
+      enemy.el.remove();
+      updateStatsDisplay();
+    } else {
+      alive.push(enemy);
+    }
+  }
+  state.enemies = alive;
+}
+
+/* ================================================================
+   SECTION 13: SUNLIGHT INCOME
+   The player automatically earns Sunlight points every few seconds,
+   simulating sunlight energy collected on the farm.
+   ================================================================ */
+const SUNLIGHT_INTERVAL_MS = 4000; // every 4 seconds
+const SUNLIGHT_INCOME = 20;
+
+function earnSunlight() {
+  state.sunlight += SUNLIGHT_INCOME;
+  updateStatsDisplay();
+}
+
+/* ================================================================
+   SECTION 14: WAVE PROGRESSION
+   Enemy spawn rate increases and the wave counter goes up over time,
+   making the game gradually harder.
+   ================================================================ */
+let waveTimer = null;
+const WAVE_LENGTH_MS = 25000; // each wave lasts 25 seconds
+
+function startWaveProgression() {
+  waveTimer = setInterval(() => {
+    state.wave += 1;
+    updateStatsDisplay();
+    restartSpawnTimer(); // spawn faster in the new wave
+  }, WAVE_LENGTH_MS);
+}
+
+function getSpawnIntervalForWave() {
+  // Spawns get faster each wave, but never faster than every 900ms
+  return Math.max(900, 2200 - state.wave * 120);
+}
+
+function restartSpawnTimer() {
+  clearInterval(spawnTimer);
+  spawnTimer = setInterval(spawnEnemy, getSpawnIntervalForWave());
+}
+
+/* ================================================================
+   SECTION 15: UI HELPERS
+   ================================================================ */
+function updateStatsDisplay() {
+  document.getElementById("sunlight-count").textContent = state.sunlight;
+  document.getElementById("score-count").textContent = state.score;
+  document.getElementById("wave-count").textContent = state.wave;
+}
+
+let messageTimeout = null;
+function showMessage(text) {
+  const banner = document.getElementById("message-banner");
+  banner.textContent = text;
+  clearTimeout(messageTimeout);
+  messageTimeout = setTimeout(() => { banner.textContent = ""; }, 2500);
+}
+
+/* ================================================================
+   SECTION 16: START / END / RESTART GAME
+   ================================================================ */
+const startBtn = document.getElementById("start-btn");
+const restartBtn = document.getElementById("restart-btn");
+const gameOverScreen = document.getElementById("game-over-screen");
+
+function startGame() {
+  state.running = true;
+  startBtn.disabled = true;
+  startBtn.textContent = "🌱 Game Running...";
+  showMessage("Defend the farm! Place defenders wisely.");
+
+  // Kick off all the recurring timers
+  gameLoopTimer = setInterval(gameTick, TICK_MS);
+  sunlightTimer = setInterval(earnSunlight, SUNLIGHT_INTERVAL_MS);
+  restartSpawnTimer();
+  startWaveProgression();
+}
+
+function endGame() {
+  state.running = false;
+  clearInterval(gameLoopTimer);
+  clearInterval(sunlightTimer);
+  clearInterval(spawnTimer);
+  clearInterval(waveTimer);
+
+  document.getElementById("final-score").textContent = state.score;
+  gameOverScreen.style.display = "flex";
+}
+
+function resetGame() {
+  // Clear all visuals from the board
+  document.querySelectorAll(".enemy-sprite").forEach(el => el.remove());
+  document.querySelectorAll(".projectile").forEach(el => el.remove());
+  document.querySelectorAll(".placed-defender").forEach(el => el.remove());
+  document.querySelectorAll(".mini-hp-bar").forEach(el => el.remove());
+
+  // Reset game state back to defaults
+  state = {
+    running: false,
+    sunlight: 50,
+    score: 0,
+    wave: 1,
+    selectedDefenderType: null,
+    defenders: [],
+    enemies: [],
+    projectiles: [],
+    nextId: 1
+  };
+  defenderButtons.forEach(b => b.classList.remove("selected"));
+  updateStatsDisplay();
+
+  gameOverScreen.style.display = "none";
+  startBtn.disabled = false;
+  startBtn.textContent = "▶ Start Game";
+}
+
+startBtn.addEventListener("click", startGame);
+restartBtn.addEventListener("click", () => {
+  resetGame();
+  startGame();
+});
+
+// Draw the initial stats on page load
+updateStatsDisplay();
+</script>
+</body>
+</html>
